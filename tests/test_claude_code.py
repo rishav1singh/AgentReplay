@@ -95,6 +95,19 @@ def test_unreachable_ingest_spools_then_retries():
     assert not cc._spool_path().exists()
 
 
+def test_spool_drain_preserves_entries_beyond_batch_limit():
+    queued = [{"id": str(i)} for i in range(1002)]
+    path = cc._spool_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(span) + "\n" for span in queued))
+
+    assert cc._drain_spool() == queued[:1000]
+    assert [json.loads(line) for line in path.read_text().splitlines()] == queued[1000:]
+
+    assert cc._drain_spool() == queued[1000:]
+    assert not path.exists()
+
+
 def test_4xx_is_dropped_not_spooled():
     _fire(_client([], 401), hook_event_name="UserPromptSubmit", prompt="x")
     assert not cc._spool_path().exists()

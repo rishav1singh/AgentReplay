@@ -309,16 +309,28 @@ def _drain_spool() -> List[Dict[str, Any]]:
     if not path.exists():
         return []
     spans: List[Dict[str, Any]] = []
+    remaining: List[Dict[str, Any]] = []
     try:
         for line in path.read_text().splitlines():
             try:
-                spans.append(json.loads(line))
+                span = json.loads(line)
             except ValueError:
                 continue
-        path.unlink()
+            if len(spans) < 1000:
+                spans.append(span)
+            else:
+                remaining.append(span)
+        if remaining:
+            tmp_path = path.with_suffix(path.suffix + ".tmp")
+            tmp_path.write_text(
+                "".join(json.dumps(span, default=str) + "\n" for span in remaining)
+            )
+            tmp_path.replace(path)
+        else:
+            path.unlink()
     except OSError:
-        pass
-    return spans[:1000]
+        return []
+    return spans
 
 
 def send_spans(spans: List[Dict[str, Any]], *, endpoint: str, api_key: str, client: Optional[httpx.Client] = None) -> bool:
