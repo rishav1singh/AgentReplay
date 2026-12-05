@@ -1,0 +1,111 @@
+[
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "model": "claude-sonnet-4-6",
+    "agent_type": "main",
+    "unknown_future_field": {"v": 2}
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "check failing tests and summarize",
+    "extra_metadata": true
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_01Bash",
+    "tool_input": {"command": "pytest -q", "timeout": 120000}
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_01Bash",
+    "tool_input": {"command": "pytest -q", "timeout": 120000},
+    "tool_response": {
+      "stdout": "12 passed in 0.41s\n",
+      "stderr": "",
+      "interrupted": false,
+      "isImage": false
+    }
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "mcp__repo__lookup",
+    "tool_use_id": "toolu_02Mcp",
+    "tool_input": {"id": 42}
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "mcp__repo__lookup",
+    "tool_use_id": "toolu_02Mcp",
+    "tool_input": {"id": 42},
+    "tool_response": {
+      "isError": true,
+      "content": [{"type": "text", "text": "record 42 missing"}]
+    }
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_03Edit",
+    "tool_input": {"file_path": "app.py", "old_string": "a", "new_string": "b"}
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "PostToolUseFailure",
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_03Edit",
+    "tool_input": {"file_path": "app.py", "old_string": "a", "new_string": "b"},
+    "error": {"message": "user interrupted edit", "code": "INTERRUPTED"},
+    "is_interrupt": true
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true
+  },
+  {
+    "session_id": "cc-live-001",
+    "transcript_path": "/tmp/claude/cc-live-001.jsonl",
+    "cwd": "/workspace/app",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Tests passed; lookup returned missing record 42."
+  }
+]

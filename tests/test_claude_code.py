@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -173,3 +174,137 @@ def test_import_reports_server_rejection(tmp_path):
     f.write_text(json.dumps({"type": "user", "sessionId": "S", "message": {"role": "user", "content": "hi"}}))
     with pytest.raises(RuntimeError, match="401"):
         cc.import_transcript(f, endpoint="http://x", api_key="k", client=_client([], 401))
+
+
+_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "claude_code"
+
+
+def test_hook_session_fixture_golden():
+    events = json.loads((_FIXTURES / "hook_session.json").read_text())
+    sent = []
+    client = _client(sent)
+    for event in events:
+        assert cc.handle_hook(json.dumps(event), client=client) == 0
+
+    spans = [s for body in sent for s in body["spans"]]
+    assert [s["name"] for s in spans] == [
+        "claude_code.session",
+        "user_prompt",
+        "Bash",
+        "mcp__repo__lookup",
+        "Edit",
+        "claude_code.turn_end",
+        "claude_code.turn_end",
+    ]
+    assert len({s["id"] for s in spans}) == len(spans)
+    assert len({s["run_id"] for s in spans}) == 1
+
+    by_name = {s["name"]: s for s in spans}
+    assert by_name["claude_code.session"]["input"]["agent_type"] == "main"
+    assert by_name["mcp__repo__lookup"]["error"] == {
+        "type": "ToolError",
+        "message": "record 42 missing",
+    }
+    assert by_name["Edit"]["error"] == {
+        "type": "ToolInterrupt",
+        "message": "user interrupted edit",
+    }
+    stops = [s for s in spans if s["name"] == "claude_code.turn_end"]
+    assert [s["input"]["stop_hook_active"] for s in stops] == [True, False]
+    assert stops[1]["output"] == {
+        "last_assistant_message": "Tests passed; lookup returned missing record 42."
+    }
+
+
+def test_transcript_fixture_golden():
+    lines = (_FIXTURES / "transcript.jsonl").read_text().splitlines()
+    spans = cc.transcript_to_spans(lines)
+
+    assert len({s["id"] for s in spans}) == len(spans)
+    assert [s["name"] for s in spans] == [
+        "claude_code.session",
+        "user_prompt",
+        "claude_code.assistant_message",
+        "Bash",
+        "claude_code.assistant_message",
+    ]
+    session_span = spans[0]
+    assert session_span["started_at"].startswith("2026-03-01T10:00:01")
+    llms = [s for s in spans if s["type"] == "llm"]
+    assert llms[0]["output"] == {
+        "text": "Running tests now.",
+        "usage": {"input_tokens": 10, "output_tokens": 18},
+        "model": "claude-sonnet-4-6",
+    }
+    tool = next(s for s in spans if s["type"] == "tool")
+    assert tool["error"] == {"type": "ToolError", "message": "1 failed in 1.2s"}
+    assert tool["duration_ms"] == pytest.approx(2500)
+
+
+def test_send_spans_chunks_backlog_and_respools_failed_tail():
+    backlog = [{"id": f"b-{i}", "run_id": "r1"} for i in range(1000)]
+    path = cc._spool_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(s) + "\n" for s in backlog))
+
+    new_spans = [{"id": "n-1", "run_id": "r1"}, {"id": "n-2", "run_id": "r1"}]
+    sent_sizes = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sent_sizes.append(len(body["spans"]))
+        if len(sent_sizes) == 2:
+            return httpx.Response(503, json={})
+        return httpx.Response(202, json={"accepted": len(body["spans"])})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert cc.send_spans(new_spans, endpoint="http://ingest.test", api_key="k", client=client) is False
+    assert sent_sizes == [1000, 2]
+    assert [json.loads(line)["id"] for line in path.read_text().splitlines()] == ["n-1", "n-2"]
+
+
+def test_scrubs_extended_secrets_and_compound_keys_without_touching_usage():
+    payload = {
+        "OPENAI_API_KEY": "secret-val",
+        "headers": {"X-Api-Key": "header-secret"},
+        "usage": {"input_tokens": 120, "output_tokens": 45},
+        "stdout": (
+            "stripe=sk_live_abcdefghijklmnopqrstuv "
+            "aws=ASIAABCDEFGHIJKLMNOP "
+            "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.sig12345678 "
+            "db=postgres://admin:supersecret@db.internal:5432/app"
+        ),
+    }
+    cleaned = cc.scrub(payload)
+    blob = json.dumps(cleaned)
+    for leaked in (
+        "secret-val",
+        "header-secret",
+        "sk_live_abcdefghijklmnopqrstuv",
+        "ASIAABCDEFGHIJKLMNOP",
+        "eyJhbGciOiJIUzI1NiJ9",
+        "supersecret",
+    ):
+        assert leaked not in blob
+    assert cleaned["usage"] == {"input_tokens": 120, "output_tokens": 45}
+    assert "postgres://admin:[REDACTED]@db.internal:5432/app" in cleaned["stdout"]
+
+
+def test_stop_respects_record_prompts_flag(monkeypatch):
+    monkeypatch.setenv("AGENTREPLAY_CC_RECORD_PROMPTS", "0")
+    sent = []
+    _fire(_client(sent), hook_event_name="Stop", last_assistant_message="sensitive summary")
+    assert "sensitive summary" not in json.dumps(sent)
+    assert sent[0]["spans"][0]["output"] == {"last_assistant_message": "[not recorded]"}
+
+
+def test_install_and_uninstall_tolerate_null_hooks(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": None}))
+    added = cc.install_hooks(path)
+    assert set(added) == set(cc.HOOK_EVENTS)
+    data = json.loads(path.read_text())
+    assert isinstance(data["hooks"], dict)
+
+    path.write_text(json.dumps({"hooks": None}))
+    assert cc.uninstall_hooks(path) == []
